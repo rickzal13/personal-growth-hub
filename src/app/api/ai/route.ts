@@ -7,6 +7,7 @@ import type {
   LearningItemWithProgress,
   NoteSourceType,
 } from '@/lib/types';
+import { shuffleMcqOptions, stripOptionLetterPrefix } from '@/lib/mcq';
 import { ensureAiAccess, requireApiAuth } from '@/lib/server/auth';
 import { getDb } from '@/lib/server/db';
 import { GeminiApiError, runStructuredGemini } from '@/lib/server/gemini';
@@ -257,9 +258,9 @@ export async function POST(request: Request) {
 
       const categoryGuide =
         category === 'code_review'
-          ? 'Create 1 realistic production code review MCQ (Java, Go, or PostgreSQL SQL) with fenced code block in `prompt`. Must have exactly 4 plausible options and `correct_option_index` (0-3).'
+          ? 'Create 1 realistic production code review MCQ (Java, Go, or PostgreSQL SQL) with fenced code block in `prompt`. Must have exactly 4 plausible options and `correct_option_index` (0-3). Do NOT start `answer` with "Correct: A/B/C/D." — explain the technical reason directly.'
           : category === 'dsa'
-            ? 'Create 1 practical backend-relevant DSA MCQ with exactly 4 options and `correct_option_index` (0-3).'
+            ? 'Create 1 practical backend-relevant DSA MCQ with exactly 4 options and `correct_option_index` (0-3). Do NOT start `answer` with "Correct: A/B/C/D." — explain the technical reason directly.'
             : 'Create 1 Senior Backend System Design case study. Set `options` to null and `correct_option_index` to null. Put structured Markdown trade-offs and ideal architecture in `answer`.';
 
       const promptLines = [
@@ -287,6 +288,16 @@ export async function POST(request: Request) {
       });
 
       const generated = aiResult.data;
+      const shuffled =
+        isMcq &&
+        generated.options &&
+        generated.correct_option_index !== null &&
+        generated.correct_option_index !== undefined
+          ? shuffleMcqOptions(generated.options, generated.correct_option_index)
+          : null;
+      const cleanedAnswer = isMcq
+        ? stripOptionLetterPrefix(generated.answer)
+        : generated.answer;
       const normalizedTags = generated.tags
         .map((t) => t.trim().toLowerCase())
         .filter(Boolean)
@@ -303,9 +314,9 @@ export async function POST(request: Request) {
           ${difficulty},
           ${generated.title ?? null},
           ${generated.prompt},
-          ${isMcq && generated.options ? sql.json(generated.options) : null},
-          ${isMcq ? generated.correct_option_index ?? 0 : null},
-          ${generated.answer},
+          ${shuffled ? sql.json(shuffled.options) : null},
+          ${shuffled ? shuffled.correctOptionIndex : null},
+          ${cleanedAnswer},
           ${normalizedTags}
         )
         returning

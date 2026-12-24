@@ -165,14 +165,14 @@ const SEED_ITEMS = [
     prompt:
       'Spot the bug in this Go helper:\n\n```go\nfunc fetchFirst(ctx context.Context, urls []string) (string, error) {\n  ch := make(chan string)\n  for _, u := range urls {\n    go func(url string) {\n      res := call(ctx, url)\n      ch <- res\n    }(u)\n  }\n  return <-ch, nil\n}\n```',
     options: [
-      'Loop variable shadowing corrupts url values across goroutines',
       'Unbuffered channel blocks all losing goroutines forever, causing a goroutine leak',
+      'Loop variable shadowing corrupts url values across goroutines',
       'Returning from fetchFirst automatically cancels the caller context',
       'Go forbids sending strings over channels inside anonymous functions',
     ],
-    correct_option_index: 1,
+    correct_option_index: 0,
     answer:
-      'Correct: B. Only the first result is read from the unbuffered channel `ch`. All remaining goroutines block forever on `ch <- res`. Fix by using a buffered channel (`make(chan string, len(urls))`) or selecting on `ctx.Done()` with a derived cancellable context.',
+      'Only the first result is read from the unbuffered channel `ch`. All remaining goroutines block forever on `ch <- res`. Fix by using a buffered channel (`make(chan string, len(urls))`) or selecting on `ctx.Done()` with a derived cancellable context.',
     tags: ['go', 'concurrency', 'goroutine-leak'],
   },
   {
@@ -183,13 +183,13 @@ const SEED_ITEMS = [
       'What happens when validating a settlement amount in Java?\n\n```java\nBigDecimal expected = new BigDecimal("100.00");\nBigDecimal actual = new BigDecimal("100.0");\nif (!expected.equals(actual)) {\n    throw new IllegalStateException("Mismatch!");\n}\n```',
     options: [
       'No exception is thrown because BigDecimal ignores trailing zeros in equals()',
-      'IllegalStateException is thrown because equals() compares both value and scale',
       'NullPointerException is thrown when parsing "100.0"',
+      'IllegalStateException is thrown because equals() compares both value and scale',
       'A compile-time error occurs because scale differs',
     ],
-    correct_option_index: 1,
+    correct_option_index: 2,
     answer:
-      'Correct: B. `BigDecimal.equals()` checks scale as well as numeric value (`100.00` != `100.0`). Always use `expected.compareTo(actual) != 0` for numeric/monetary comparisons.',
+      '`BigDecimal.equals()` checks scale as well as numeric value (`100.00` != `100.0`). Always use `expected.compareTo(actual) != 0` for numeric/monetary comparisons.',
     tags: ['java', 'payments', 'precision'],
   },
   {
@@ -200,13 +200,13 @@ const SEED_ITEMS = [
       'What risk exists in this Go snippet?\n\n```go\nbase := make([]int, 2, 4)\nbase[0], base[1] = 1, 2\na := append(base, 3)\nb := append(base, 4)\n```',
     options: [
       'append panics because capacity 4 is not full',
-      'Both a and b mutate the same backing array slot index 2, so a[2] becomes 4',
       'b is nil because base was consumed by the first append',
       'Slices are immutable in Go and always copy on append',
+      'Both a and b mutate the same backing array slot index 2, so a[2] becomes 4',
     ],
-    correct_option_index: 1,
+    correct_option_index: 3,
     answer:
-      'Correct: B. Because `base` has spare capacity (`cap=4 > len=2`), both `append` calls write into index `2` of the shared backing array, silently overwriting `a[2]` from `3` to `4`. Use full-slice expression `base[:len(base):len(base)]` or explicit copy when branching slices.',
+      'Because `base` has spare capacity (`cap=4 > len=2`), both `append` calls write into index `2` of the shared backing array, silently overwriting `a[2]` from `3` to `4`. Use full-slice expression `base[:len(base):len(base)]` or explicit copy when branching slices.',
     tags: ['go', 'memory', 'slices'],
   },
   {
@@ -223,7 +223,7 @@ const SEED_ITEMS = [
     ],
     correct_option_index: 1,
     answer:
-      'Correct: B. Individual `containsKey` and `put` calls are thread-safe, but their combination is NOT atomic. Use `seen.putIfAbsent(key, true) == null` — and for durable payments, enforce uniqueness in the database with a unique constraint.',
+      'Individual `containsKey` and `put` calls are thread-safe, but their combination is NOT atomic. Use `seen.putIfAbsent(key, true) == null` — and for durable payments, enforce uniqueness in the database with a unique constraint.',
     tags: ['java', 'concurrency', 'idempotency'],
   },
   {
@@ -233,14 +233,14 @@ const SEED_ITEMS = [
     prompt:
       'Why does this query stay slow even with a B-tree index on `reference_no`?\n\n```sql\nSELECT id FROM transactions\nWHERE reference_no LIKE \'%9842\';\n```',
     options: [
-      'PostgreSQL disables B-tree indexes for SELECT queries with only one column',
       'A leading wildcard prevents B-tree range seeks, causing a sequential or full index scan',
+      'PostgreSQL disables B-tree indexes for SELECT queries with only one column',
       'LIKE never uses indexes even for prefix matches like \'9842%\'',
       'UUID primary keys prevent secondary indexes on varchar columns',
     ],
-    correct_option_index: 1,
+    correct_option_index: 0,
     answer:
-      'Correct: B. Standard B-tree indexes sort left-to-right, so `%9842` cannot jump to a range prefix. Options: store a reversed column with a B-tree prefix index, use `pg_trgm` GIN index, or redesign lookups to prefix/exact match.',
+      'Standard B-tree indexes sort left-to-right, so `%9842` cannot jump to a range prefix. Options: store a reversed column with a B-tree prefix index, use `pg_trgm` GIN index, or redesign lookups to prefix/exact match.',
     tags: ['sql', 'postgres', 'indexing'],
   },
   {
@@ -250,13 +250,13 @@ const SEED_ITEMS = [
     prompt: 'What is the time and space complexity of computing the maximum sum of any contiguous subarray of length `k` over an array of length `n` using a sliding window?',
     options: [
       'O(n * k) time, O(1) space',
-      'O(n) time, O(1) space',
       'O(n log n) time, O(n) space',
       'O(log n) time, O(1) space',
+      'O(n) time, O(1) space',
     ],
-    correct_option_index: 1,
+    correct_option_index: 3,
     answer:
-      'Correct: B. Expand the window once by adding the incoming element and subtracting the outgoing element: single pass `O(n)` time and constant `O(1)` extra memory.',
+      'Expand the window once by adding the incoming element and subtracting the outgoing element: single pass `O(n)` time and constant `O(1)` extra memory.',
     tags: ['dsa', 'sliding-window', 'big-o'],
   },
   {
@@ -266,13 +266,13 @@ const SEED_ITEMS = [
     prompt: 'Which data structure checks in `O(n)` expected time whether any duplicate transaction ID appears within a rolling window of the last `k` events?',
     options: [
       'Binary heap of size n',
-      'HashSet storing at most the last k elements (evicting oldest index i - k)',
       'Sorted LinkedList searched by binary search',
+      'HashSet storing at most the last k elements (evicting oldest index i - k)',
       'Stack storing all historical events',
     ],
-    correct_option_index: 1,
+    correct_option_index: 2,
     answer:
-      'Correct: B. Maintain a HashSet (or ring buffer + HashSet) holding at most `k` recent IDs. Checking containment and evicting `events[i - k]` takes `O(1)` expected time per event -> `O(n)` time, `O(min(n, k))` space.',
+      'Maintain a HashSet (or ring buffer + HashSet) holding at most `k` recent IDs. Checking containment and evicting `events[i - k]` takes `O(1)` expected time per event -> `O(n)` time, `O(min(n, k))` space.',
     tags: ['dsa', 'hashing', 'streaming'],
   },
   {
@@ -288,7 +288,7 @@ const SEED_ITEMS = [
     ],
     correct_option_index: 1,
     answer:
-      'Correct: B. Once sorted by `start`, any interval overlapping the current merged range satisfies `next.start <= current.end`, allowing a clean linear merge pass. Total complexity: `O(n log n)` sort + `O(n)` scan.',
+      'Once sorted by `start`, any interval overlapping the current merged range satisfies `next.start <= current.end`, allowing a clean linear merge pass. Total complexity: `O(n log n)` sort + `O(n)` scan.',
     tags: ['dsa', 'intervals', 'sorting'],
   },
   {
@@ -298,13 +298,13 @@ const SEED_ITEMS = [
     prompt: 'Compared to `hash(key) % N`, why do distributed caches prefer consistent hashing when adding or removing one node among `N` nodes?',
     options: [
       'It eliminates network hops completely',
-      'Only ~1/N keys need to be remapped instead of nearly all keys',
       'It guarantees zero hot keys even under Zipfian traffic',
+      'Only ~1/N keys need to be remapped instead of nearly all keys',
       'It removes the need for replication across nodes',
     ],
-    correct_option_index: 1,
+    correct_option_index: 2,
     answer:
-      'Correct: B. Standard modulo remaps almost every key when `N` changes, triggering a cache stampede. Consistent hashing (with virtual nodes for balance) moves only ~`K/N` keys between adjacent ring segments.',
+      'Standard modulo remaps almost every key when `N` changes, triggering a cache stampede. Consistent hashing (with virtual nodes for balance) moves only ~`K/N` keys between adjacent ring segments.',
     tags: ['dsa', 'distributed-systems', 'caching'],
   },
 

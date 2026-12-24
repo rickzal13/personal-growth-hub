@@ -1,6 +1,7 @@
 import type { Sql } from 'postgres';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { shuffleMcqOptions, stripOptionLetterPrefix } from '@/lib/mcq';
 import { requireSuperAdmin } from '@/lib/server/auth';
 import { getDb } from '@/lib/server/db';
 import { GeminiApiError, runStructuredGemini } from '@/lib/server/gemini';
@@ -51,9 +52,9 @@ interface ContentListItem {
 function buildCategoryGuidance(category: string): string {
   switch (category) {
     case 'code_review':
-      return 'Write realistic production-grade code review MCQs (Java, Go, or PostgreSQL SQL) with fenced code blocks in `prompt`, focusing on concurrency bugs, memory/goroutine leaks, transaction isolation, precision, or indexing traps. Every item MUST have exactly 4 plausible options and `correct_option_index` (0-3).';
+      return 'Write realistic production-grade code review MCQs (Java, Go, or PostgreSQL SQL) with fenced code blocks in `prompt`, focusing on concurrency bugs, memory/goroutine leaks, transaction isolation, precision, or indexing traps. Every item MUST have exactly 4 plausible options and `correct_option_index` (0-3). Vary the correct option index naturally. Do NOT start `answer` with "Correct: A/B/C/D." — explain the technical reason directly.';
     case 'dsa':
-      return 'Write practical backend-relevant DSA MCQs (complexity, sliding window, hashing, intervals, heaps, graphs, consistent hashing, rate-limiting structures). Every item MUST have exactly 4 options and `correct_option_index` (0-3).';
+      return 'Write practical backend-relevant DSA MCQs (complexity, sliding window, hashing, intervals, heaps, graphs, consistent hashing, rate-limiting structures). Every item MUST have exactly 4 options and `correct_option_index` (0-3). Vary the correct option index naturally. Do NOT start `answer` with "Correct: A/B/C/D." — explain the technical reason directly.';
     case 'system_design':
       return 'Write concise Senior Backend System Design case studies (payments, ISO 8583, distributed locks, outbox, Kafka, idempotency, observability, multi-region HA). Set `options` to null and `correct_option_index` to null. Put structured Markdown trade-offs and ideal architecture in `answer`.';
     case 'english_interview':
@@ -232,14 +233,31 @@ export async function POST(request: Request) {
         timeoutMs: 28_000,
       });
 
-      const normalizedItems = aiResult.data.items.slice(0, count).map((item) => ({
-        ...item,
-        category,
-        difficulty,
-        options: isMcq ? item.options : null,
-        correct_option_index: isMcq ? item.correct_option_index : null,
-        tags: item.tags.map((t) => t.trim().toLowerCase()).filter(Boolean).slice(0, 6),
-      }));
+      const normalizedItems = aiResult.data.items.slice(0, count).map((item) => {
+        if (isMcq && item.options && item.correct_option_index !== null && item.correct_option_index !== undefined) {
+          const shuffled = shuffleMcqOptions(
+            item.options,
+            item.correct_option_index
+          );
+          return {
+            ...item,
+            category,
+            difficulty,
+            options: shuffled.options,
+            correct_option_index: shuffled.correctOptionIndex,
+            answer: stripOptionLetterPrefix(item.answer),
+            tags: item.tags.map((t) => t.trim().toLowerCase()).filter(Boolean).slice(0, 6),
+          };
+        }
+        return {
+          ...item,
+          category,
+          difficulty,
+          options: null,
+          correct_option_index: null,
+          tags: item.tags.map((t) => t.trim().toLowerCase()).filter(Boolean).slice(0, 6),
+        };
+      });
 
       return NextResponse.json(
         {
