@@ -8,9 +8,10 @@ import type {
   NoteSourceType,
 } from '@/lib/types';
 import { shuffleMcqOptions, stripOptionLetterPrefix } from '@/lib/mcq';
+import { runStructuredAi } from '@/lib/server/aiProvider';
 import { ensureAiAccess, requireApiAuth } from '@/lib/server/auth';
 import { getDb } from '@/lib/server/db';
-import { GeminiApiError, runStructuredGemini } from '@/lib/server/gemini';
+import { GeminiApiError } from '@/lib/server/gemini';
 import { jsonError, readJsonBody, requireSameOrigin } from '@/lib/server/http';
 import {
   createLearningItemSchema,
@@ -18,11 +19,17 @@ import {
   formatZodError,
 } from '@/lib/server/validation';
 
+const historyItemSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  content: z.string().trim().min(1).max(3000),
+});
+
 const interviewReqSchema = z.object({
   mode: z.literal('interview'),
   message: z.string().trim().min(1, 'Please type your answer.').max(4000),
   topic: z.string().trim().max(120).optional(),
   previousInteractionId: z.string().trim().max(200).nullable().optional(),
+  history: z.array(historyItemSchema).max(16).optional(),
 });
 
 const generateQuizReqSchema = z.object({
@@ -217,13 +224,14 @@ export async function POST(request: Request) {
         '- feedback.vocabularyToSave: 1 to 3 high-value English terms or phrases worth saving to flashcards (each with term, concise meaning including Indonesian hint in parentheses, and 1 short backend sentence example).',
       ].join('\n');
 
-      const aiResult = await runStructuredGemini({
+      const aiResult = await runStructuredAi({
+        task: 'interview',
         input: payload.message,
+        history: payload.history,
         previousInteractionId: payload.previousInteractionId ?? null,
         systemInstruction,
         jsonSchema: INTERVIEW_JSON_SCHEMA,
         validator: interviewOutputSchema,
-        timeoutMs: 25_000,
       });
 
       return NextResponse.json(
@@ -232,6 +240,7 @@ export async function POST(request: Request) {
           interactionId: aiResult.interactionId,
           nextQuestion: aiResult.data.nextQuestion,
           feedback: aiResult.data.feedback,
+          providerUsed: aiResult.providerUsed,
           modelUsed: aiResult.modelUsed,
           fellBack: aiResult.fellBack,
         },
@@ -276,7 +285,8 @@ export async function POST(request: Request) {
         );
       }
 
-      const aiResult = await runStructuredGemini({
+      const aiResult = await runStructuredAi({
+        task: 'quiz',
         input: promptLines.join('\n'),
         systemInstruction: [
           'You are a Principal Backend Engineer writing crisp English interview practice items for mobile reading.',
@@ -284,7 +294,6 @@ export async function POST(request: Request) {
         ].join('\n\n'),
         jsonSchema: buildQuizJsonSchema(category),
         validator: createLearningItemSchema,
-        timeoutMs: 25_000,
       });
 
       const generated = aiResult.data;
@@ -349,6 +358,7 @@ export async function POST(request: Request) {
         {
           mode: 'generate_quiz',
           item,
+          providerUsed: aiResult.providerUsed,
           modelUsed: aiResult.modelUsed,
           fellBack: aiResult.fellBack,
         },
@@ -379,7 +389,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const aiResult = await runStructuredGemini({
+    const aiResult = await runStructuredAi({
+      task: 'summary',
       input: summaryPromptLines.join('\n'),
       systemInstruction: [
         'You are a concise technical book editor writing readable Markdown notes for a busy Senior Backend Engineer (5-minute daily reading).',
@@ -388,7 +399,6 @@ export async function POST(request: Request) {
       ].join('\n'),
       jsonSchema: BOOK_SUMMARY_JSON_SCHEMA,
       validator: bookSummaryOutputSchema,
-      timeoutMs: 25_000,
     });
 
     const summary = aiResult.data;
@@ -438,6 +448,7 @@ export async function POST(request: Request) {
       {
         mode: 'book_summary',
         note,
+        providerUsed: aiResult.providerUsed,
         modelUsed: aiResult.modelUsed,
         fellBack: aiResult.fellBack,
       },

@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { ensureAiAccess, requireApiAuth } from '@/lib/server/auth';
+import { runStructuredAi } from '@/lib/server/aiProvider';
+import { requireApiAuth, ensureAiAccess } from '@/lib/server/auth';
 import { getDb } from '@/lib/server/db';
-import { GeminiApiError, runStructuredGemini } from '@/lib/server/gemini';
+import { GeminiApiError } from '@/lib/server/gemini';
 import { jsonError, readJsonBody, requireSameOrigin } from '@/lib/server/http';
 import { formatZodError } from '@/lib/server/validation';
 
@@ -26,12 +27,6 @@ const GLOSSARY_JSON_SCHEMA: Record<string, unknown> = {
   },
   required: ['meaning_id', 'part_of_speech', 'example_en'],
 };
-
-const LOOKUP_MODEL_CHAIN = [
-  'gemini-3.5-flash-lite',
-  'gemini-4-hydrogen',
-  'gemini-3.8-flash',
-];
 
 interface GlossaryRow {
   word: string;
@@ -104,14 +99,13 @@ export async function POST(request: Request) {
       '- example_en: 1 short, natural backend-engineering English sentence using the word'
     );
 
-    const aiResult = await runStructuredGemini({
+    const aiResult = await runStructuredAi({
+      task: 'lookup',
       input: promptLines.join('\n'),
       systemInstruction:
-        'You are a concise, accurate English-to-Indonesian technical dictionary for Senior Backend Engineers.',
+        'You are a concise, accurate English-to-Indonesian technical dictionary for Senior Backend Engineers. Always respond with valid JSON matching the schema.',
       jsonSchema: GLOSSARY_JSON_SCHEMA,
       validator: glossaryAiOutputSchema,
-      models: LOOKUP_MODEL_CHAIN,
-      timeoutMs: 12_000,
     });
 
     const entry: GlossaryRow = {

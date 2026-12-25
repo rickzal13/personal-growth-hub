@@ -2,9 +2,10 @@ import type { Sql } from 'postgres';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { shuffleMcqOptions, stripOptionLetterPrefix } from '@/lib/mcq';
+import { runStructuredAi } from '@/lib/server/aiProvider';
 import { requireSuperAdmin } from '@/lib/server/auth';
 import { getDb } from '@/lib/server/db';
-import { GeminiApiError, runStructuredGemini } from '@/lib/server/gemini';
+import { GeminiApiError } from '@/lib/server/gemini';
 import { jsonError, readJsonBody, requireSameOrigin } from '@/lib/server/http';
 import {
   createLearningItemSchema,
@@ -225,7 +226,8 @@ export async function POST(request: Request) {
         );
       }
 
-      const aiResult = await runStructuredGemini({
+      const aiResult = await runStructuredAi({
+        task: 'batch',
         input: userPromptLines.join('\n'),
         systemInstruction,
         jsonSchema: buildBatchJsonSchema(category, isMcq),
@@ -262,8 +264,9 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           items: normalizedItems,
+          providerUsed: aiResult.providerUsed,
           modelUsed: aiResult.modelUsed,
-          primaryModel: aiResult.primaryModel,
+          primaryModel: aiResult.primaryTarget,
           fellBack: aiResult.fellBack,
           attempts: aiResult.attempts,
         },

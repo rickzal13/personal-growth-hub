@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import {
   Check,
   CheckCircle2,
+  Cpu,
   Database,
   Globe,
   Loader2,
@@ -13,6 +14,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import { AdminAiConfigTab } from '@/components/AdminAiConfigTab';
 import { AdminUsersTab } from '@/components/AdminUsersTab';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { ApiError, apiFetch } from '@/lib/apiClient';
@@ -71,7 +73,7 @@ const CATEGORY_SHORT: Record<string, string> = {
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 
 export default function ManageContentPage() {
-  const [adminTab, setAdminTab] = useState<'bank' | 'users'>('bank');
+  const [adminTab, setAdminTab] = useState<'bank' | 'users' | 'models'>('bank');
   const [pendingUsersCount, setPendingUsersCount] = useState(0);
   const [summary, setSummary] = useState<MasterSummaryResponse | null>(null);
   const [listFilter, setListFilter] = useState<LearningCategory | 'all'>('all');
@@ -258,21 +260,27 @@ export default function ManageContentPage() {
           Super Admin Console
         </div>
         <h1 className="text-xl font-semibold tracking-tight text-slate-100">
-          {adminTab === 'bank' ? 'AI Question Bank' : 'Users & AI Access'}
+          {adminTab === 'bank'
+            ? 'AI Question Bank'
+            : adminTab === 'users'
+              ? 'Users & AI Access'
+              : 'AI Models & Fallback'}
         </h1>
         <p className="mt-1 text-sm text-slate-400">
           {adminTab === 'bank'
             ? 'AI drafts a batch, you review and check what to save for all users.'
-            : 'Approve or revoke live Gemini AI access per user.'}
+            : adminTab === 'users'
+              ? 'Approve or revoke live AI access per user.'
+              : 'Switch primary provider and fallback models live without redeploying.'}
         </p>
       </div>
 
       {/* Console Tab Switch */}
-      <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/[0.08] bg-[#121926] p-1">
+      <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/[0.08] bg-[#121926] p-1">
         <button
           type="button"
           onClick={() => setAdminTab('bank')}
-          className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition ${
+          className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg text-xs font-medium transition ${
             adminTab === 'bank'
               ? 'bg-[#182234] text-slate-100'
               : 'text-slate-400 hover:text-slate-200'
@@ -284,7 +292,7 @@ export default function ManageContentPage() {
         <button
           type="button"
           onClick={() => setAdminTab('users')}
-          className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition ${
+          className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg text-xs font-medium transition ${
             adminTab === 'users'
               ? 'bg-[#182234] text-slate-100'
               : 'text-slate-400 hover:text-slate-200'
@@ -298,10 +306,24 @@ export default function ManageContentPage() {
             </span>
           )}
         </button>
+        <button
+          type="button"
+          onClick={() => setAdminTab('models')}
+          className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg text-xs font-medium transition ${
+            adminTab === 'models'
+              ? 'bg-[#182234] text-slate-100'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Cpu className="h-3.5 w-3.5" />
+          Models
+        </button>
       </div>
 
       {adminTab === 'users' ? (
         <AdminUsersTab onPendingCountChange={setPendingUsersCount} />
+      ) : adminTab === 'models' ? (
+        <AdminAiConfigTab />
       ) : (
         <>
       {/* Global Count Summary */}

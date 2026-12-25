@@ -97,6 +97,11 @@ export function MockInterviewPanel() {
     setDraft('');
 
     try {
+      const historyPayload = turns.slice(-14).map((t) => ({
+        role: t.role,
+        content: t.text.slice(0, 2800),
+      }));
+
       const res = await apiFetch<InterviewApiResponse>('/api/ai', {
         method: 'POST',
         body: JSON.stringify({
@@ -104,6 +109,7 @@ export function MockInterviewPanel() {
           message: trimmed,
           topic,
           previousInteractionId: interactionId,
+          history: historyPayload,
         }),
       });
 

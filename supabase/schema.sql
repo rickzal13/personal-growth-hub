@@ -133,6 +133,13 @@ create table if not exists public.admin_login_attempts (
   updated_at timestamptz not null default now()
 );
 
+-- 9. Dynamic Application Settings (e.g. runtime AI provider/model config)
+create table if not exists public.app_settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
 -- Defense-in-depth for Supabase: lock down public PostgREST API access completely.
 -- Only direct server connections (DATABASE_URL) read/write these tables.
 alter table public.users enable row level security;
@@ -143,3 +150,4 @@ alter table public.knowledge_notes enable row level security;
 alter table public.daily_logs enable row level security;
 alter table public.word_glossary enable row level security;
 alter table public.admin_login_attempts enable row level security;
+alter table public.app_settings enable row level security;
