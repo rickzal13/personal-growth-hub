@@ -66,12 +66,23 @@ create table if not exists public.study_progress (
   interval_days int not null default 1,
   ease_factor double precision not null default 2.5,
   repetitions int not null default 0,
-  last_result text check (last_result in ('forgot', 'hard', 'good', 'easy')),
-  last_counted_date date, -- prevents double-counting srs_done when 'Again' is re-queued same WIB day
+  last_result text check (last_result in ('forgot', 'hard', 'good', 'easy', 'requeue', 'mastered')),
+  is_mastered boolean not null default false,
+  last_counted_date date, -- prevents double-counting srs_done when an item is reviewed same WIB day
   updated_at timestamptz not null default now(),
   unique (user_id, item_id)
 );
 create index if not exists idx_study_progress_user_next on public.study_progress (user_id, next_review_at);
+
+-- Idempotent migration for existing databases
+alter table public.study_progress
+  add column if not exists is_mastered boolean not null default false;
+alter table public.study_progress
+  drop constraint if exists study_progress_last_result_check;
+alter table public.study_progress
+  add constraint study_progress_last_result_check
+  check (last_result in ('forgot', 'hard', 'good', 'easy', 'requeue', 'mastered'));
+create index if not exists idx_study_progress_user_mastered on public.study_progress (user_id, is_mastered, next_review_at);
 
 -- 5. Knowledge Vault (strictly per user so read/action-item state is isolated)
 create table if not exists public.knowledge_notes (

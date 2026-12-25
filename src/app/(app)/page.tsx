@@ -406,7 +406,8 @@ export default function TodaySprintPage() {
                   Daily SRS Review
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Up to 5 due cards · Forgotten cards re-queue once
+                  Up to 5 random cards · Next marks mastered, Re-queue keeps it
+                  for later
                 </p>
               </div>
               <button

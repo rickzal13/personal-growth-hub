@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getLocalDateKey } from '@/lib/date';
 import type {
   Difficulty,
   LearningCategory,
@@ -35,6 +36,7 @@ interface RawJoinedItem {
   p_ease_factor: number | null;
   p_repetitions: number | null;
   p_last_result: string | null;
+  p_is_mastered: boolean | null;
   p_last_counted_date: string | null;
   p_updated_at: string | null;
 }
@@ -70,6 +72,7 @@ function mapItem(row: RawJoinedItem): LearningItemWithProgress {
         ease_factor: Number(row.p_ease_factor ?? 2.5),
         repetitions: Number(row.p_repetitions ?? 0),
         last_result: (row.p_last_result as SrsRating | null) ?? null,
+        is_mastered: Boolean(row.p_is_mastered),
         last_counted_date: row.p_last_counted_date
           ? row.p_last_counted_date.slice(0, 10)
           : null,
@@ -104,6 +107,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const sql = getDb();
+    const todayWib = getLocalDateKey();
 
     if (view === 'due') {
       const rows = categories
@@ -118,6 +122,7 @@ export async function GET(request: NextRequest) {
               sp.ease_factor as p_ease_factor,
               sp.repetitions as p_repetitions,
               sp.last_result as p_last_result,
+              sp.is_mastered as p_is_mastered,
               sp.last_counted_date::text as p_last_counted_date,
               sp.updated_at::text as p_updated_at
             from public.learning_items li
@@ -125,11 +130,9 @@ export async function GET(request: NextRequest) {
               on sp.item_id = li.id and sp.user_id = ${auth.user.id}
             where (li.user_id is null or li.user_id = ${auth.user.id})
               and li.category = any(${categories})
+              and coalesce(sp.is_mastered, false) = false
               and (sp.id is null or sp.next_review_at <= now())
-            order by
-              case when sp.id is not null then 0 else 1 end asc,
-              sp.next_review_at asc nulls last,
-              li.created_at desc
+            order by md5(li.id::text || ${todayWib}) asc
             limit ${limit}
           `
         : await sql<RawJoinedItem[]>`
@@ -143,18 +146,66 @@ export async function GET(request: NextRequest) {
               sp.ease_factor as p_ease_factor,
               sp.repetitions as p_repetitions,
               sp.last_result as p_last_result,
+              sp.is_mastered as p_is_mastered,
               sp.last_counted_date::text as p_last_counted_date,
               sp.updated_at::text as p_updated_at
             from public.learning_items li
             left join public.study_progress sp
               on sp.item_id = li.id and sp.user_id = ${auth.user.id}
             where (li.user_id is null or li.user_id = ${auth.user.id})
+              and coalesce(sp.is_mastered, false) = false
               and (sp.id is null or sp.next_review_at <= now())
-            order by
-              case when sp.id is not null then 0 else 1 end asc,
-              sp.next_review_at asc nulls last,
-              li.created_at desc
+            order by md5(li.id::text || ${todayWib}) asc
             limit ${limit}
+          `;
+
+      return NextResponse.json({ items: rows.map(mapItem) }, { status: 200 });
+    }
+
+    if (view === 'mastered') {
+      const rows = categories
+        ? await sql<RawJoinedItem[]>`
+            select
+              li.id, li.user_id, li.category, li.difficulty, li.title, li.prompt,
+              li.options, li.correct_option_index, li.answer, li.tags,
+              li.created_at::text as created_at,
+              sp.id as p_id, sp.user_id as p_user_id,
+              sp.next_review_at::text as p_next_review_at,
+              sp.interval_days as p_interval_days,
+              sp.ease_factor as p_ease_factor,
+              sp.repetitions as p_repetitions,
+              sp.last_result as p_last_result,
+              sp.is_mastered as p_is_mastered,
+              sp.last_counted_date::text as p_last_counted_date,
+              sp.updated_at::text as p_updated_at
+            from public.learning_items li
+            inner join public.study_progress sp
+              on sp.item_id = li.id and sp.user_id = ${auth.user.id}
+            where (li.user_id is null or li.user_id = ${auth.user.id})
+              and li.category = any(${categories})
+              and sp.is_mastered = true
+            order by sp.updated_at desc
+          `
+        : await sql<RawJoinedItem[]>`
+            select
+              li.id, li.user_id, li.category, li.difficulty, li.title, li.prompt,
+              li.options, li.correct_option_index, li.answer, li.tags,
+              li.created_at::text as created_at,
+              sp.id as p_id, sp.user_id as p_user_id,
+              sp.next_review_at::text as p_next_review_at,
+              sp.interval_days as p_interval_days,
+              sp.ease_factor as p_ease_factor,
+              sp.repetitions as p_repetitions,
+              sp.last_result as p_last_result,
+              sp.is_mastered as p_is_mastered,
+              sp.last_counted_date::text as p_last_counted_date,
+              sp.updated_at::text as p_updated_at
+            from public.learning_items li
+            inner join public.study_progress sp
+              on sp.item_id = li.id and sp.user_id = ${auth.user.id}
+            where (li.user_id is null or li.user_id = ${auth.user.id})
+              and sp.is_mastered = true
+            order by sp.updated_at desc
           `;
 
       return NextResponse.json({ items: rows.map(mapItem) }, { status: 200 });
@@ -172,6 +223,7 @@ export async function GET(request: NextRequest) {
             sp.ease_factor as p_ease_factor,
             sp.repetitions as p_repetitions,
             sp.last_result as p_last_result,
+            sp.is_mastered as p_is_mastered,
             sp.last_counted_date::text as p_last_counted_date,
             sp.updated_at::text as p_updated_at
           from public.learning_items li
@@ -179,7 +231,8 @@ export async function GET(request: NextRequest) {
             on sp.item_id = li.id and sp.user_id = ${auth.user.id}
           where (li.user_id is null or li.user_id = ${auth.user.id})
             and li.category = any(${categories})
-          order by li.created_at desc
+            and coalesce(sp.is_mastered, false) = false
+          order by md5(li.id::text || ${todayWib}) asc
         `
       : await sql<RawJoinedItem[]>`
           select
@@ -192,13 +245,15 @@ export async function GET(request: NextRequest) {
             sp.ease_factor as p_ease_factor,
             sp.repetitions as p_repetitions,
             sp.last_result as p_last_result,
+            sp.is_mastered as p_is_mastered,
             sp.last_counted_date::text as p_last_counted_date,
             sp.updated_at::text as p_updated_at
           from public.learning_items li
           left join public.study_progress sp
             on sp.item_id = li.id and sp.user_id = ${auth.user.id}
           where (li.user_id is null or li.user_id = ${auth.user.id})
-          order by li.created_at desc
+            and coalesce(sp.is_mastered, false) = false
+          order by md5(li.id::text || ${todayWib}) asc
         `;
 
     return NextResponse.json({ items: rows.map(mapItem) }, { status: 200 });
@@ -257,8 +312,8 @@ export async function POST(request: Request) {
         null::uuid as p_id, null::uuid as p_user_id,
         null::text as p_next_review_at, null::int as p_interval_days,
         null::double precision as p_ease_factor, null::int as p_repetitions,
-        null::text as p_last_result, null::text as p_last_counted_date,
-        null::text as p_updated_at
+        null::text as p_last_result, false as p_is_mastered,
+        null::text as p_last_counted_date, null::text as p_updated_at
     `;
 
     return NextResponse.json({ item: mapItem(created) }, { status: 201 });

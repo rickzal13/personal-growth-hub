@@ -32,6 +32,7 @@ export async function GET() {
         left join public.study_progress sp
           on sp.item_id = li.id and sp.user_id = ${auth.user.id}
         where (li.user_id is null or li.user_id = ${auth.user.id})
+          and coalesce(sp.is_mastered, false) = false
           and (sp.id is null or sp.next_review_at <= now())
       `,
     ]);

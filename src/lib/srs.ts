@@ -39,6 +39,7 @@ export function calculateNextSrs(
 
   switch (rating) {
     case 'forgot':
+    case 'requeue':
       repetitions = 0;
       intervalDays = 1;
       easeFactor = Math.max(
@@ -83,6 +84,12 @@ export function calculateNextSrs(
       repetitions = prevReps + 1;
       easeFactor = Number((prevEase + 0.15).toFixed(2));
       break;
+
+    case 'mastered':
+      intervalDays = Math.max(365, prevInterval);
+      repetitions = prevReps + 1;
+      easeFactor = Number(prevEase.toFixed(2));
+      break;
   }
 
   const nextReviewDate = new Date(now.getTime() + intervalDays * MS_PER_DAY);
@@ -115,7 +122,8 @@ export function previewIntervalLabel(
     'interval_days' | 'ease_factor' | 'repetitions'
   > | null
 ): string {
-  if (rating === 'forgot') return 'Re-queue';
+  if (rating === 'forgot' || rating === 'requeue') return 'Re-queue';
+  if (rating === 'mastered') return 'Done';
   const { interval_days } = calculateNextSrs(rating, current);
   return formatIntervalDays(interval_days);
 }

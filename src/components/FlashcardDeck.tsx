@@ -3,17 +3,17 @@
 import { useState } from 'react';
 import {
   CheckCircle2,
+  ChevronRight,
   Eye,
   Loader2,
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
 import { ApiError, apiFetch } from '@/lib/apiClient';
-import { previewIntervalLabel } from '@/lib/srs';
 import type {
   DailyLog,
   LearningItemWithProgress,
-  SrsRating,
+  StudyAction,
   StudyProgress,
 } from '@/lib/types';
 import { MarkdownContent } from './MarkdownContent';
@@ -28,41 +28,11 @@ interface ReviewApiResponse {
 interface FlashcardDeckProps {
   initialItems: LearningItemWithProgress[];
   onProgress?: (todayLog: DailyLog) => void;
+  onMastered?: (item: LearningItemWithProgress) => void;
   onComplete?: () => void;
   emptyTitle?: string;
   emptyDescription?: string;
 }
-
-const RATING_BUTTONS: {
-  rating: SrsRating;
-  label: string;
-  style: string;
-}[] = [
-  {
-    rating: 'forgot',
-    label: 'Again',
-    style:
-      'border-rose-500/25 bg-rose-500/10 text-rose-200 hover:bg-rose-500/15',
-  },
-  {
-    rating: 'hard',
-    label: 'Hard',
-    style:
-      'border-amber-500/25 bg-amber-500/10 text-amber-200 hover:bg-amber-500/15',
-  },
-  {
-    rating: 'good',
-    label: 'Good',
-    style:
-      'border-emerald-500/25 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/15',
-  },
-  {
-    rating: 'easy',
-    label: 'Easy',
-    style:
-      'border-indigo-500/25 bg-indigo-500/10 text-indigo-200 hover:bg-indigo-500/15',
-  },
-];
 
 function formatCategoryBadge(category: string): string {
   switch (category) {
@@ -84,6 +54,7 @@ function formatCategoryBadge(category: string): string {
 export function FlashcardDeck({
   initialItems,
   onProgress,
+  onMastered,
   onComplete,
   emptyTitle = 'All caught up',
   emptyDescription = 'No flashcards are due right now. Great work staying consistent.',
@@ -92,20 +63,23 @@ export function FlashcardDeck({
   const [requeuedIds, setRequeuedIds] = useState<Set<string>>(() => new Set());
   const [completedCount, setCompletedCount] = useState(0);
   const [revealed, setRevealed] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingAction, setSubmittingAction] = useState<StudyAction | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
 
   const current = queue[0] ?? null;
+  const submitting = submittingAction !== null;
 
-  async function handleRate(rating: SrsRating) {
+  async function handleAction(action: 'requeue' | 'next') {
     if (!current || submitting) return;
-    setSubmitting(true);
+    setSubmittingAction(action);
     setError(null);
 
     try {
       const res = await apiFetch<ReviewApiResponse>('/api/learning/review', {
         method: 'POST',
-        body: JSON.stringify({ itemId: current.id, rating }),
+        body: JSON.stringify({ itemId: current.id, action }),
       });
 
       onProgress?.(res.todayLog);
@@ -116,7 +90,7 @@ export function FlashcardDeck({
       };
 
       const rest = queue.slice(1);
-      if (rating === 'forgot') {
+      if (action === 'requeue') {
         setQueue([...rest, updatedCard]);
         setRequeuedIds((prev) => new Set(prev).add(current.id));
       } else {
@@ -127,6 +101,7 @@ export function FlashcardDeck({
           next.delete(current.id);
           return next;
         });
+        onMastered?.(updatedCard);
         if (rest.length === 0) {
           onComplete?.();
         }
@@ -138,7 +113,7 @@ export function FlashcardDeck({
         err instanceof ApiError ? err.message : 'Unable to save review.'
       );
     } finally {
-      setSubmitting(false);
+      setSubmittingAction(null);
     }
   }
 
@@ -164,9 +139,8 @@ export function FlashcardDeck({
           Session complete
         </h3>
         <p className="mt-1.5 text-sm text-slate-400">
-          You reviewed {completedCount}{' '}
-          {completedCount === 1 ? 'card' : 'cards'} today. Every repetition
-          compounds.
+          You mastered {completedCount}{' '}
+          {completedCount === 1 ? 'card' : 'cards'} today. Great momentum.
         </p>
       </div>
     );
@@ -262,29 +236,39 @@ export function FlashcardDeck({
         </div>
       )}
 
-      {/* Rating Controls */}
+      {/* Action Controls: Re-queue & Next */}
       {revealed && (
-        <div className="grid grid-cols-4 gap-2 animate-fade-up">
-          {RATING_BUTTONS.map(({ rating, label, style }) => (
-            <button
-              key={rating}
-              type="button"
-              disabled={submitting}
-              onClick={() => handleRate(rating)}
-              className={`flex min-h-[54px] flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center transition active:scale-[0.96] disabled:opacity-50 ${style}`}
-            >
-              {submitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <>
-                  <span className="text-xs font-semibold">{label}</span>
-                  <span className="mt-0.5 font-mono text-[10px] opacity-80">
-                    {previewIntervalLabel(rating, current.progress)}
-                  </span>
-                </>
-              )}
-            </button>
-          ))}
+        <div className="grid grid-cols-2 gap-3 animate-fade-up">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => handleAction('requeue')}
+            className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-4 text-sm font-semibold text-rose-200 transition hover:bg-rose-500/15 active:scale-[0.98] disabled:opacity-50"
+          >
+            {submittingAction === 'requeue' ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <>
+                <RotateCcw className="h-4 w-4" />
+                Re-queue
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => handleAction('next')}
+            className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-4 text-sm font-semibold text-slate-950 transition hover:bg-amber-400 active:scale-[0.98] disabled:opacity-50"
+          >
+            {submittingAction === 'next' ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <>
+                Next
+                <ChevronRight className="h-4 w-4" />
+              </>
+            )}
+          </button>
         </div>
       )}
     </div>

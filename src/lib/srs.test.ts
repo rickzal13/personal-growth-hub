@@ -75,9 +75,31 @@ describe('interval labels', () => {
     expect(formatIntervalDays(365)).toBe('1y');
   });
 
-  it('labels forgot as Re-queue for same-session review', () => {
+  it('labels forgot and requeue as Re-queue and mastered as Done', () => {
     expect(previewIntervalLabel('forgot', null)).toBe('Re-queue');
+    expect(previewIntervalLabel('requeue', null)).toBe('Re-queue');
+    expect(previewIntervalLabel('mastered', null)).toBe('Done');
     expect(previewIntervalLabel('good', null)).toBe('1d');
     expect(previewIntervalLabel('easy', null)).toBe('4d');
+  });
+
+  it('handles requeue and mastered calculations', () => {
+    const requeued = calculateNextSrs(
+      'requeue',
+      { interval_days: 5, ease_factor: 2.5, repetitions: 2 },
+      FIXED_NOW
+    );
+    expect(requeued.repetitions).toBe(0);
+    expect(requeued.interval_days).toBe(1);
+    expect(requeued.last_result).toBe('requeue');
+
+    const mastered = calculateNextSrs(
+      'mastered',
+      { interval_days: 3, ease_factor: 2.5, repetitions: 1 },
+      FIXED_NOW
+    );
+    expect(mastered.interval_days).toBe(365);
+    expect(mastered.repetitions).toBe(2);
+    expect(mastered.last_result).toBe('mastered');
   });
 });

@@ -6,7 +6,14 @@ export type LearningCategory =
   | 'english_interview';
 
 export type Difficulty = 'easy' | 'medium' | 'hard';
-export type SrsRating = 'forgot' | 'hard' | 'good' | 'easy';
+export type SrsRating =
+  | 'forgot'
+  | 'hard'
+  | 'good'
+  | 'easy'
+  | 'requeue'
+  | 'mastered';
+export type StudyAction = 'requeue' | 'next' | 'reset';
 export type NoteSourceType =
   | 'book'
   | 'article'
@@ -56,6 +63,7 @@ export interface StudyProgress {
   ease_factor: number;
   repetitions: number;
   last_result: SrsRating | null;
+  is_mastered: boolean;
   last_counted_date: string | null;
   updated_at: string;
 }

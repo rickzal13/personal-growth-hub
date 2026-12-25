@@ -23,6 +23,7 @@ interface ProgressRow {
   ease_factor: number;
   repetitions: number;
   last_result: SrsRating | null;
+  is_mastered: boolean;
   last_counted_date: string | null;
   updated_at: string;
 }
@@ -42,7 +43,7 @@ export async function POST(request: Request) {
     return jsonError(formatZodError(parsed.error), 400, 'VALIDATION_ERROR');
   }
 
-  const { itemId, rating } = parsed.data;
+  const { itemId, action, countInDailyLog } = parsed.data;
   const todayWib = getLocalDateKey();
 
   try {
@@ -67,6 +68,7 @@ export async function POST(request: Request) {
           id, user_id, item_id,
           next_review_at::text as next_review_at,
           interval_days, ease_factor, repetitions, last_result,
+          is_mastered,
           last_counted_date::text as last_counted_date,
           updated_at::text as updated_at
         from public.study_progress
@@ -78,7 +80,44 @@ export async function POST(request: Request) {
       const alreadyCountedToday =
         existing?.last_counted_date?.slice(0, 10) === todayWib;
 
-      const next = calculateNextSrs(rating, existing);
+      const now = new Date();
+      let isMastered = false;
+      let lastResult: SrsRating = 'requeue';
+      let nextReviewAt = now.toISOString();
+      let intervalDays = 1;
+      let easeFactor = existing?.ease_factor ?? 2.5;
+      let repetitions = existing?.repetitions ?? 0;
+      let lastCountedDate: string | null = existing?.last_counted_date
+        ? existing.last_counted_date.slice(0, 10)
+        : null;
+
+      if (action === 'requeue') {
+        const calc = calculateNextSrs('requeue', existing, now);
+        isMastered = false;
+        lastResult = 'requeue';
+        nextReviewAt = now.toISOString();
+        intervalDays = calc.interval_days;
+        easeFactor = calc.ease_factor;
+        repetitions = calc.repetitions;
+      } else if (action === 'next') {
+        const calc = calculateNextSrs('mastered', existing, now);
+        isMastered = true;
+        lastResult = 'mastered';
+        nextReviewAt = calc.next_review_at;
+        intervalDays = calc.interval_days;
+        easeFactor = calc.ease_factor;
+        repetitions = calc.repetitions;
+        if (countInDailyLog) {
+          lastCountedDate = todayWib;
+        }
+      } else {
+        // reset: bring mastered item back into the active queue
+        isMastered = false;
+        lastResult = 'requeue';
+        nextReviewAt = now.toISOString();
+        intervalDays = 1;
+        repetitions = 0;
+      }
 
       const [saved] = await txSql<ProgressRow[]>`
         insert into public.study_progress (
@@ -89,18 +128,20 @@ export async function POST(request: Request) {
           ease_factor,
           repetitions,
           last_result,
+          is_mastered,
           last_counted_date,
           updated_at
         )
         values (
           ${auth.user.id},
           ${itemId},
-          ${next.next_review_at}::timestamptz,
-          ${next.interval_days},
-          ${next.ease_factor},
-          ${next.repetitions},
-          ${next.last_result},
-          ${todayWib}::date,
+          ${nextReviewAt}::timestamptz,
+          ${intervalDays},
+          ${easeFactor},
+          ${repetitions},
+          ${lastResult},
+          ${isMastered},
+          ${lastCountedDate}::date,
           now()
         )
         on conflict (user_id, item_id) do update set
@@ -109,18 +150,23 @@ export async function POST(request: Request) {
           ease_factor = excluded.ease_factor,
           repetitions = excluded.repetitions,
           last_result = excluded.last_result,
-          last_counted_date = ${todayWib}::date,
+          is_mastered = excluded.is_mastered,
+          last_counted_date = excluded.last_counted_date,
           updated_at = now()
         returning
           id, user_id, item_id,
           next_review_at::text as next_review_at,
           interval_days, ease_factor, repetitions, last_result,
+          is_mastered,
           last_counted_date::text as last_counted_date,
           updated_at::text as updated_at
       `;
 
+      const shouldIncrementDailyLog =
+        action === 'next' && countInDailyLog && !alreadyCountedToday;
+
       let todayLog;
-      if (!alreadyCountedToday) {
+      if (shouldIncrementDailyLog) {
         todayLog = await incrementDailyLogAtomic(
           txSql,
           auth.user.id,
@@ -142,6 +188,7 @@ export async function POST(request: Request) {
 
       const progress: StudyProgress = {
         ...saved,
+        is_mastered: Boolean(saved.is_mastered),
         last_counted_date: saved.last_counted_date
           ? saved.last_counted_date.slice(0, 10)
           : null,
@@ -151,8 +198,8 @@ export async function POST(request: Request) {
         notFound: false as const,
         progress,
         todayLog,
-        countedInDailyLog: !alreadyCountedToday,
-        requeued: rating === 'forgot',
+        countedInDailyLog: shouldIncrementDailyLog,
+        requeued: action === 'requeue',
       };
     });
 

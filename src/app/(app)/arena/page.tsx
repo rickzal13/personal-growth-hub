@@ -8,6 +8,7 @@ import {
   Eye,
   Layers,
   Loader2,
+  RotateCcw,
   Sparkles,
   X,
   XCircle,
@@ -20,6 +21,7 @@ import type {
   DailyLog,
   Difficulty,
   LearningItemWithProgress,
+  StudyAction,
 } from '@/lib/types';
 
 interface QuizSubmitResponse {
@@ -33,16 +35,23 @@ const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 
 export default function ArenaPage() {
   const { canUseAi, aiStatus, setAiStatus } = useCurrentUser();
-  const [tab, setTab] = useState<'quiz' | 'system_design'>('quiz');
+  const [tab, setTab] = useState<'quiz' | 'system_design' | 'mastered'>('quiz');
   const [quizItems, setQuizItems] = useState<LearningItemWithProgress[]>([]);
+  const [masteredQuizItems, setMasteredQuizItems] = useState<
+    LearningItemWithProgress[]
+  >([]);
   const [designItems, setDesignItems] = useState<LearningItemWithProgress[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   // Quiz state
-  const [quizIndex, setQuizIndex] = useState(0);
+  const [requeuedIds, setRequeuedIds] = useState<Set<string>>(() => new Set());
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [reviewingAction, setReviewingAction] = useState<StudyAction | null>(
+    null
+  );
+  const [resettingId, setResettingId] = useState<string | null>(null);
   const [result, setResult] = useState<QuizSubmitResponse | null>(null);
 
   // System Design state
@@ -70,12 +79,16 @@ export default function ArenaPage() {
         '/api/learning?view=arena&categories=dsa,code_review'
       ),
       apiFetch<{ items: LearningItemWithProgress[] }>(
+        '/api/learning?view=mastered&categories=dsa,code_review'
+      ),
+      apiFetch<{ items: LearningItemWithProgress[] }>(
         '/api/learning?view=arena&categories=system_design'
       ),
     ])
-      .then(([quizRes, designRes]) => {
+      .then(([quizRes, masteredRes, designRes]) => {
         if (!active) return;
         setQuizItems(quizRes.items);
+        setMasteredQuizItems(masteredRes.items);
         setDesignItems(designRes.items);
         setError(null);
       })
@@ -93,7 +106,7 @@ export default function ArenaPage() {
     };
   }, []);
 
-  const currentQuiz = quizItems[quizIndex] ?? null;
+  const currentQuiz = quizItems[0] ?? null;
 
   async function handleSelectOption(idx: number) {
     if (!currentQuiz || result || submitting) return;
@@ -120,12 +133,89 @@ export default function ArenaPage() {
     }
   }
 
-  function nextQuiz() {
-    setSelectedIdx(null);
-    setResult(null);
-    setQuizIndex((prev) =>
-      quizItems.length > 0 ? (prev + 1) % quizItems.length : 0
-    );
+  async function handleQuizAction(action: 'requeue' | 'next') {
+    if (!currentQuiz || reviewingAction) return;
+    setReviewingAction(action);
+    setError(null);
+
+    try {
+      const res = await apiFetch<{
+        progress: LearningItemWithProgress['progress'];
+      }>('/api/learning/review', {
+        method: 'POST',
+        body: JSON.stringify({
+          itemId: currentQuiz.id,
+          action,
+          countInDailyLog: false,
+        }),
+      });
+
+      const updatedItem: LearningItemWithProgress = {
+        ...currentQuiz,
+        progress: res.progress,
+      };
+      const rest = quizItems.slice(1);
+
+      if (action === 'requeue') {
+        setQuizItems([...rest, updatedItem]);
+        setRequeuedIds((prev) => new Set(prev).add(currentQuiz.id));
+      } else {
+        setQuizItems(rest);
+        setMasteredQuizItems((prev) => [
+          updatedItem,
+          ...prev.filter((q) => q.id !== updatedItem.id),
+        ]);
+        setRequeuedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(currentQuiz.id);
+          return next;
+        });
+      }
+
+      setSelectedIdx(null);
+      setResult(null);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Unable to update quiz progress.'
+      );
+    } finally {
+      setReviewingAction(null);
+    }
+  }
+
+  async function handleResetQuiz(item: LearningItemWithProgress) {
+    if (resettingId) return;
+    setResettingId(item.id);
+    setError(null);
+
+    try {
+      const res = await apiFetch<{
+        progress: LearningItemWithProgress['progress'];
+      }>('/api/learning/review', {
+        method: 'POST',
+        body: JSON.stringify({
+          itemId: item.id,
+          action: 'reset',
+          countInDailyLog: false,
+        }),
+      });
+
+      setMasteredQuizItems((prev) => prev.filter((q) => q.id !== item.id));
+      setQuizItems((prev) => [
+        { ...item, progress: res.progress },
+        ...prev.filter((q) => q.id !== item.id),
+      ]);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Unable to reset quiz to queue.'
+      );
+    } finally {
+      setResettingId(null);
+    }
   }
 
   async function handleGenerateAi(event: FormEvent) {
@@ -155,7 +245,6 @@ export default function ArenaPage() {
         setTab('system_design');
       } else {
         setQuizItems((prev) => [res.item, ...prev]);
-        setQuizIndex(0);
         setSelectedIdx(null);
         setResult(null);
         setTab('quiz');
@@ -210,7 +299,7 @@ export default function ArenaPage() {
       )}
 
       {/* Mode Switch */}
-      <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/[0.08] bg-[#121926] p-1">
+      <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/[0.08] bg-[#121926] p-1">
         <button
           type="button"
           onClick={() => setTab('quiz')}
@@ -233,7 +322,19 @@ export default function ArenaPage() {
           }`}
         >
           <Layers className="h-3.5 w-3.5" />
-          System Design ({designItems.length})
+          Design ({designItems.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('mastered')}
+          className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition ${
+            tab === 'mastered'
+              ? 'bg-[#182234] text-slate-100'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <CheckCircle2 className="h-3.5 w-3.5" />
+          Mastered ({masteredQuizItems.length})
         </button>
       </div>
 
@@ -255,7 +356,7 @@ export default function ArenaPage() {
           <div className="space-y-4">
             <div className="rounded-2xl border border-white/[0.08] bg-[#121926] p-5">
               <div className="mb-3 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full border border-indigo-400/20 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-medium text-indigo-200">
                     {currentQuiz.category === 'code_review'
                       ? 'Code Review'
@@ -266,9 +367,15 @@ export default function ArenaPage() {
                       {currentQuiz.difficulty}
                     </span>
                   )}
+                  {requeuedIds.has(currentQuiz.id) && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/25 bg-rose-500/10 px-2 py-0.5 text-[10px] font-medium text-rose-200">
+                      <RotateCcw className="h-3 w-3" />
+                      Re-queued
+                    </span>
+                  )}
                 </div>
                 <span className="font-mono text-[11px] text-slate-500">
-                  {quizIndex + 1} / {quizItems.length}
+                  {quizItems.length} left
                 </span>
               </div>
 
@@ -340,21 +447,101 @@ export default function ArenaPage() {
                       : 'Not quite — review the explanation below. Logged to today’s sprint.'}
                   </div>
                   <MarkdownContent content={result.explanation} compact />
-                  <button
-                    type="button"
-                    onClick={nextQuiz}
-                    className="flex min-h-[46px] w-full items-center justify-center gap-1.5 rounded-xl bg-amber-500 text-sm font-semibold text-slate-950 transition hover:bg-amber-400 active:scale-[0.98]"
-                  >
-                    Next Question
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      disabled={reviewingAction !== null}
+                      onClick={() => handleQuizAction('requeue')}
+                      className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 text-sm font-semibold text-rose-200 transition hover:bg-rose-500/15 active:scale-[0.98] disabled:opacity-50"
+                    >
+                      {reviewingAction === 'requeue' ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <>
+                          <RotateCcw className="h-4 w-4" />
+                          Re-queue
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={reviewingAction !== null}
+                      onClick={() => handleQuizAction('next')}
+                      className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl bg-amber-500 text-sm font-semibold text-slate-950 transition hover:bg-amber-400 active:scale-[0.98] disabled:opacity-50"
+                    >
+                      {reviewingAction === 'next' ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <>
+                          Next
+                          <ChevronRight className="h-4 w-4" />
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
           </div>
         ) : (
+          <div className="rounded-2xl border border-white/[0.08] bg-[#121926] p-8 text-center">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-emerald-400/20 bg-emerald-500/10 text-emerald-400">
+              <CheckCircle2 className="h-5 w-5" />
+            </div>
+            <h3 className="text-base font-semibold text-slate-100">
+              Quiz queue cleared
+            </h3>
+            <p className="mt-1.5 text-sm text-slate-400">
+              All available quiz items are mastered. Generate a new AI question
+              or reset one from the Mastered tab.
+            </p>
+          </div>
+        )
+      ) : tab === 'mastered' ? (
+        masteredQuizItems.length === 0 ? (
           <div className="rounded-2xl border border-white/[0.08] bg-[#121926] p-8 text-center text-sm text-slate-400">
-            No quiz items available yet.
+            No mastered quiz questions yet. Questions you mark with Next will
+            appear here.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {masteredQuizItems.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-start justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#121926] p-4"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-full border border-indigo-400/20 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-200">
+                      {item.category === 'code_review' ? 'Code Review' : 'DSA'}
+                    </span>
+                    {item.difficulty && (
+                      <span className="rounded-full border border-white/[0.06] bg-white/[0.03] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                        {item.difficulty}
+                      </span>
+                    )}
+                  </div>
+                  <p className="truncate text-sm font-medium text-slate-100">
+                    {item.title || item.prompt}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={resettingId === item.id}
+                  onClick={() => handleResetQuiz(item)}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 text-xs font-medium text-slate-200 transition hover:bg-white/[0.08] disabled:opacity-50"
+                >
+                  {resettingId === item.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <>
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reset to queue
+                    </>
+                  )}
+                </button>
+              </div>
+            ))}
           </div>
         )
       ) : (

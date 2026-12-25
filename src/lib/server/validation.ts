@@ -38,7 +38,15 @@ export const learningCategorySchema = z.enum([
 ]);
 
 export const difficultySchema = z.enum(['easy', 'medium', 'hard']);
-export const srsRatingSchema = z.enum(['forgot', 'hard', 'good', 'easy']);
+export const srsRatingSchema = z.enum([
+  'forgot',
+  'hard',
+  'good',
+  'easy',
+  'requeue',
+  'mastered',
+]);
+export const studyActionSchema = z.enum(['requeue', 'next', 'reset']);
 export const noteSourceTypeSchema = z.enum([
   'book',
   'article',
@@ -73,7 +81,8 @@ export const createLearningItemSchema = z
 
 export const submitSrsReviewSchema = z.object({
   itemId: z.uuid('Invalid item ID.'),
-  rating: srsRatingSchema,
+  action: studyActionSchema,
+  countInDailyLog: z.boolean().optional().default(true),
 });
 
 export const submitQuizSchema = z.object({
