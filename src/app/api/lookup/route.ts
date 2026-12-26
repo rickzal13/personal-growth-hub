@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { runStructuredAi } from '@/lib/server/aiProvider';
-import { requireApiAuth, ensureAiAccess } from '@/lib/server/auth';
+import { ensureAiAccess, requireApiAuthOrPat } from '@/lib/server/auth';
 import { getDb } from '@/lib/server/db';
 import { GeminiApiError } from '@/lib/server/gemini';
-import { jsonError, readJsonBody, requireSameOrigin } from '@/lib/server/http';
+import { jsonError, readJsonBody } from '@/lib/server/http';
 import { formatZodError } from '@/lib/server/validation';
 
 const lookupRequestSchema = z.object({
@@ -45,10 +45,7 @@ function normalizeLookupWord(raw: string): string {
 }
 
 export async function POST(request: Request) {
-  const csrfError = requireSameOrigin(request);
-  if (csrfError) return csrfError;
-
-  const auth = await requireApiAuth();
+  const auth = await requireApiAuthOrPat(request, { checkCsrf: true });
   if (!auth.ok) return auth.response;
 
   const bodyResult = await readJsonBody(request);

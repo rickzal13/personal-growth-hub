@@ -8,9 +8,9 @@ import type {
   SrsRating,
   StudyProgress,
 } from '@/lib/types';
-import { requireApiAuth } from '@/lib/server/auth';
+import { requireApiAuth, requireApiAuthOrPat } from '@/lib/server/auth';
 import { getDb } from '@/lib/server/db';
-import { jsonError, readJsonBody, requireSameOrigin } from '@/lib/server/http';
+import { jsonError, readJsonBody } from '@/lib/server/http';
 import {
   createLearningItemSchema,
   formatZodError,
@@ -264,10 +264,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: Request) {
-  const csrfError = requireSameOrigin(request);
-  if (csrfError) return csrfError;
-
-  const auth = await requireApiAuth();
+  const auth = await requireApiAuthOrPat(request, { checkCsrf: true });
   if (!auth.ok) return auth.response;
 
   const bodyResult = await readJsonBody(request);

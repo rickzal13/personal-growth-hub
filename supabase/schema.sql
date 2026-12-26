@@ -140,6 +140,18 @@ create table if not exists public.app_settings (
   updated_at timestamptz not null default now()
 );
 
+-- 10. Personal Access Tokens (for private Chrome Extension Bearer auth)
+create table if not exists public.personal_access_tokens (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  name text not null,
+  token_prefix text not null, -- e.g. "gos_a1b2c3d4"
+  token_hash text not null unique, -- SHA-256 hex digest of raw token
+  last_used_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_pat_user on public.personal_access_tokens (user_id);
+
 -- Defense-in-depth for Supabase: lock down public PostgREST API access completely.
 -- Only direct server connections (DATABASE_URL) read/write these tables.
 alter table public.users enable row level security;
@@ -151,3 +163,4 @@ alter table public.daily_logs enable row level security;
 alter table public.word_glossary enable row level security;
 alter table public.admin_login_attempts enable row level security;
 alter table public.app_settings enable row level security;
+alter table public.personal_access_tokens enable row level security;

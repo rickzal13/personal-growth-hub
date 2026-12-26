@@ -7,6 +7,7 @@ import {
   Cpu,
   Database,
   Globe,
+  KeyRound,
   Loader2,
   Sparkles,
   Square,
@@ -15,6 +16,7 @@ import {
   Users,
 } from 'lucide-react';
 import { AdminAiConfigTab } from '@/components/AdminAiConfigTab';
+import { AdminTokensTab } from '@/components/AdminTokensTab';
 import { AdminUsersTab } from '@/components/AdminUsersTab';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { ApiError, apiFetch } from '@/lib/apiClient';
@@ -73,7 +75,9 @@ const CATEGORY_SHORT: Record<string, string> = {
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 
 export default function ManageContentPage() {
-  const [adminTab, setAdminTab] = useState<'bank' | 'users' | 'models'>('bank');
+  const [adminTab, setAdminTab] = useState<
+    'bank' | 'users' | 'models' | 'tokens'
+  >('bank');
   const [pendingUsersCount, setPendingUsersCount] = useState(0);
   const [summary, setSummary] = useState<MasterSummaryResponse | null>(null);
   const [listFilter, setListFilter] = useState<LearningCategory | 'all'>('all');
@@ -264,35 +268,39 @@ export default function ManageContentPage() {
             ? 'AI Question Bank'
             : adminTab === 'users'
               ? 'Users & AI Access'
-              : 'AI Models & Fallback'}
+              : adminTab === 'models'
+                ? 'AI Models & Fallback'
+                : 'Extension Tokens'}
         </h1>
         <p className="mt-1 text-sm text-slate-400">
           {adminTab === 'bank'
             ? 'AI drafts a batch, you review and check what to save for all users.'
             : adminTab === 'users'
               ? 'Approve or revoke live AI access per user.'
-              : 'Switch primary provider and fallback models live without redeploying.'}
+              : adminTab === 'models'
+                ? 'Switch primary provider and fallback models live without redeploying.'
+                : 'Create or revoke Bearer tokens for your private Chrome Extension.'}
         </p>
       </div>
 
       {/* Console Tab Switch */}
-      <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/[0.08] bg-[#121926] p-1">
+      <div className="grid grid-cols-4 gap-1 rounded-xl border border-white/[0.08] bg-[#121926] p-1">
         <button
           type="button"
           onClick={() => setAdminTab('bank')}
-          className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg text-xs font-medium transition ${
+          className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg text-[11px] font-medium transition ${
             adminTab === 'bank'
               ? 'bg-[#182234] text-slate-100'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
           <Sparkles className="h-3.5 w-3.5" />
-          AI Bank
+          Bank
         </button>
         <button
           type="button"
           onClick={() => setAdminTab('users')}
-          className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg text-xs font-medium transition ${
+          className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg text-[11px] font-medium transition ${
             adminTab === 'users'
               ? 'bg-[#182234] text-slate-100'
               : 'text-slate-400 hover:text-slate-200'
@@ -301,7 +309,7 @@ export default function ManageContentPage() {
           <Users className="h-3.5 w-3.5" />
           Users
           {pendingUsersCount > 0 && (
-            <span className="rounded-full bg-amber-500 px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-slate-950">
+            <span className="rounded-full bg-amber-500 px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-slate-950">
               {pendingUsersCount}
             </span>
           )}
@@ -309,7 +317,7 @@ export default function ManageContentPage() {
         <button
           type="button"
           onClick={() => setAdminTab('models')}
-          className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg text-xs font-medium transition ${
+          className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg text-[11px] font-medium transition ${
             adminTab === 'models'
               ? 'bg-[#182234] text-slate-100'
               : 'text-slate-400 hover:text-slate-200'
@@ -318,12 +326,26 @@ export default function ManageContentPage() {
           <Cpu className="h-3.5 w-3.5" />
           Models
         </button>
+        <button
+          type="button"
+          onClick={() => setAdminTab('tokens')}
+          className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg text-[11px] font-medium transition ${
+            adminTab === 'tokens'
+              ? 'bg-[#182234] text-slate-100'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <KeyRound className="h-3.5 w-3.5" />
+          Tokens
+        </button>
       </div>
 
       {adminTab === 'users' ? (
         <AdminUsersTab onPendingCountChange={setPendingUsersCount} />
       ) : adminTab === 'models' ? (
         <AdminAiConfigTab />
+      ) : adminTab === 'tokens' ? (
+        <AdminTokensTab />
       ) : (
         <>
       {/* Global Count Summary */}

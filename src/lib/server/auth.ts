@@ -4,9 +4,10 @@ import { cookies } from 'next/headers';
 import type { NextResponse } from 'next/server';
 import type { AiAccessStatus, AuthUser, UserRole } from '@/lib/types';
 import { getDb } from './db';
-import { jsonError } from './http';
+import { jsonError, requireSameOrigin } from './http';
 
 export const SESSION_COOKIE_NAME = 'growthos_session';
+export const PAT_PREFIX = 'gos_';
 
 const SCRYPT_KEYLEN = 64;
 const DEFAULT_SESSION_TTL_DAYS = 30;
@@ -221,4 +222,132 @@ export function ensureAiAccess(user: AuthUser): NextResponse | null {
       ? 'Your AI access request is pending Super Admin approval.'
       : 'AI features require Super Admin approval.';
   return jsonError(message, 403, 'AI_ACCESS_REQUIRED');
+}
+
+export function generatePersonalAccessToken(): {
+  rawToken: string;
+  tokenPrefix: string;
+  tokenHash: string;
+} {
+  const secret = crypto.randomBytes(32).toString('base64url');
+  const rawToken = `${PAT_PREFIX}${secret}`;
+  return {
+    rawToken,
+    tokenPrefix: rawToken.slice(0, 12),
+    tokenHash: hashToken(rawToken),
+  };
+}
+
+export function extractBearerPat(request: Request): string | null {
+  const header = request.headers.get('authorization');
+  if (!header) return null;
+  const match = header.match(/^Bearer\s+(gos_[A-Za-z0-9_-]{20,})$/);
+  return match ? match[1] : null;
+}
+
+export async function createPersonalAccessToken(
+  userId: string,
+  name: string
+): Promise<{
+  rawToken: string;
+  record: {
+    id: string;
+    name: string;
+    token_prefix: string;
+    last_used_at: string | null;
+    created_at: string;
+  };
+}> {
+  const { rawToken, tokenPrefix, tokenHash } = generatePersonalAccessToken();
+  const sql = getDb();
+  const [record] = await sql<
+    {
+      id: string;
+      name: string;
+      token_prefix: string;
+      last_used_at: string | null;
+      created_at: string;
+    }[]
+  >`
+    insert into public.personal_access_tokens (user_id, name, token_prefix, token_hash)
+    values (${userId}, ${name.trim()}, ${tokenPrefix}, ${tokenHash})
+    returning id, name, token_prefix, last_used_at::text as last_used_at, created_at::text as created_at
+  `;
+  return { rawToken, record };
+}
+
+export async function getBearerTokenUser(
+  request: Request
+): Promise<AuthUser | null> {
+  const rawToken = extractBearerPat(request);
+  if (!rawToken) return null;
+
+  const sql = getDb();
+  const tokenHash = hashToken(rawToken);
+  const rows = await sql<(RawSessionUserRow & { pat_id: string })[]>`
+    select
+      u.id, u.username, u.email, u.display_name, u.avatar_url,
+      u.role, u.ai_access_status,
+      u.created_at::text as created_at,
+      p.id as pat_id
+    from public.personal_access_tokens p
+    join public.users u on u.id = p.user_id
+    where p.token_hash = ${tokenHash}
+    limit 1
+  `;
+
+  const row = rows[0];
+  if (!row) return null;
+
+  // Lightweight best-effort timestamp update
+  sql`
+    update public.personal_access_tokens
+    set last_used_at = now()
+    where id = ${row.pat_id}
+  `.catch(() => undefined);
+
+  return normalizeUser(row);
+}
+
+/**
+ * Supports either:
+ * 1) Explicit Bearer Personal Access Token (CSRF-safe, used by private Chrome Extension)
+ * 2) Browser session cookie (enforces same-origin CSRF check on state-changing methods)
+ */
+export async function requireApiAuthOrPat(
+  request: Request,
+  options?: { checkCsrf?: boolean }
+): Promise<
+  | { ok: true; user: AuthUser; viaPat: boolean }
+  | { ok: false; response: NextResponse }
+> {
+  const hasBearerHeader = Boolean(
+    request.headers.get('authorization')?.startsWith('Bearer ')
+  );
+
+  if (hasBearerHeader) {
+    const patUser = await getBearerTokenUser(request);
+    if (!patUser) {
+      return {
+        ok: false,
+        response: jsonError(
+          'Invalid or revoked Personal Access Token.',
+          401,
+          'INVALID_PAT'
+        ),
+      };
+    }
+    return { ok: true, user: patUser, viaPat: true };
+  }
+
+  if (options?.checkCsrf) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) {
+      return { ok: false, response: csrfError };
+    }
+  }
+
+  const cookieAuth = await requireApiAuth();
+  if (!cookieAuth.ok) return cookieAuth;
+  return { ok: true, user: cookieAuth.user, viaPat: false };
 }
